@@ -11,6 +11,7 @@ iVentoy 无人值守部署 Windows 11 的**配置、部署脚本与操作文档*
 | `user/deploy/install-drivers.cmd` | 首次登录 bootstrap，下载并运行 PowerShell 安装器 |
 | `user/deploy/install-drivers.ps1` | 下载工具包、校验 SHA-256、解压并原子替换 `C:\tool` |
 | `server/publish-iventoy.ps1` | 服务端发布：打包、生成校验值、复制文件和可选重启 iVentoy |
+| `scripts/disable-builtin-administrator.ps1` | 可选工具：安全禁用内置 Administrator 并可选清理自动登录 |
 | `verify.sh` | 本地与 CI 共用的静态检查 |
 | `README.md` | 部署操作单 |
 | `user/deploy/README.md` | 客户端下载链及排错细节 |

@@ -27,6 +27,7 @@ required_files = [
     "user/deploy/install-drivers.cmd",
     "user/deploy/install-drivers.ps1",
     "server/publish-iventoy.ps1",
+    "scripts/disable-builtin-administrator.ps1",
 ]
 for relative in required_files:
     require((ROOT / relative).is_file(), "missing required file: " + relative)
@@ -55,6 +56,7 @@ for relative in [
     "user/deploy/install-drivers.cmd",
     "user/deploy/install-drivers.ps1",
     "server/publish-iventoy.ps1",
+    "scripts/disable-builtin-administrator.ps1",
 ]:
     data = (ROOT / relative).read_bytes()
     require(data, relative + " is empty")

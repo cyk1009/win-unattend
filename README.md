@@ -138,6 +138,25 @@ PowerShell 5.1 和 curl.exe。
 | 解压或替换失败 | 确认 C 盘有足够临时空间，且 `C:\tool` 没被其他程序占用；旧目录会尝试恢复 |
 | 驱动总裁装不出驱动 | 它要联公网，客户机只通局域网时会失败 |
 
+## 禁用内置 Administrator（可选）
+
+目标机创建并验证了另一个可用的本地管理员后，可以运行
+`scripts/disable-builtin-administrator.ps1`：
+
+```powershell
+.\scripts\disable-builtin-administrator.ps1 -WhatIf
+.\scripts\disable-builtin-administrator.ps1 -DisableAutoLogon
+```
+
+- 脚本按本地账户 SID 的 `-500` 后缀识别内置 Administrator，账户改名或系统显示语言不同也能正确处理。
+- 默认要求至少存在另一个已启用的本地管理员；否则拒绝执行，防止锁死。
+- 当前部署只有内置 Administrator 时，不要用 `-AllowNoOtherAdmin` 绕过检查，除非已有恢复入口。
+- `-DisableAutoLogon` 会把 `AutoAdminLogon` 设为 0 并删除 `DefaultPassword`，避免重启后继续尝试登录已禁用账户。
+- `-WhatIf` 只显示计划操作，不修改账户和注册表。
+
+脚本运行需要已提升权限的 PowerShell，日志默认写入
+`C:\Windows\Temp\disable-builtin-administrator.log`。
+
 ## 注意
 
 - 密码 `root123` 明文写在 XML 里，`user/` 走 HTTP，只适合实验环境。
