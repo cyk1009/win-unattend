@@ -2,119 +2,107 @@
 
 ## 这是什么仓库
 
-iVentoy 无人值守部署 Windows 11 的**文档 + 配置仓库**：没有代码、没有构建、没有测试、没有 CI。
-产物是三个要投放进 iVentoy 解压目录的文件，加上两份说明文档。
+iVentoy 无人值守部署 Windows 11 的**配置、部署脚本与操作文档**仓库。
+没有需要编译的应用；GitHub Actions 只做静态一致性检查。
 
-| 文件 | 作用 | 投放位置 |
-|---|---|---|
-| `unattend.xml` | answer file（自动装机） | `<iVentoy>\user\scripts\` |
-| `user/deploy/install-drivers.cmd` | 首次登录时在客户机跑的批处理 | `<iVentoy>\user\deploy\` |
-| `user/deploy/tool_files.txt` | 工具目录清单（**仓库内是空占位，部署时现场生成**） | `<iVentoy>\user\deploy\` |
-| `README.md` | 操作单（怎么部署） | — |
-| `user/deploy/README.md` | deploy 目录说明 | — |
+| 文件 | 作用 |
+|---|---|
+| `unattend.xml` | Windows Setup answer file |
+| `user/deploy/install-drivers.cmd` | 首次登录 bootstrap，下载并运行 PowerShell 安装器 |
+| `user/deploy/install-drivers.ps1` | 下载工具包、校验 SHA-256、解压并原子替换 `C:\tool` |
+| `server/publish-iventoy.ps1` | 服务端发布：打包、生成校验值、复制文件和可选重启 iVentoy |
+| `verify.sh` | 本地与 CI 共用的静态检查 |
+| `README.md` | 部署操作单 |
+| `user/deploy/README.md` | 客户端下载链及排错细节 |
+| `VERIFICATION.md` | 真机验收记录与 verified 标签规则 |
 
-`tool\` 目录、Windows ISO、驱动包等二进制由 `.gitignore` 排除，**不在仓库里**。这决定了
-"哪些事能在本地验证"——见下文。
+`tool\`、Windows ISO、`tool.zip`、`tool.zip.sha256` 属于部署产物或二进制，
+由 `.gitignore` 排除，**不在仓库里**。
 
-## 硬性编码规则（违反任何一条都会静默失败）
+## 硬性编码与交付规则
 
 | 文件 | 必须 | 为什么 |
 |---|---|---|
-| `unattend.xml` | **UTF-8 with BOM** | 丢 BOM → Setup 报"无法分析或处理无人参与应答文件" |
-| `install-drivers.cmd` | **纯 ASCII** | cmd.exe 按 OEM 代码页解析 bat，非 ASCII 注释会让它解析 `goto`/`call` 时错位，输出也乱码。**中文写进 README，不要写进脚本注释** |
-| `tool_files.txt` | **ASCII + CRLF**，每行匹配 `^[A-Za-z0-9._/-]+$` | 客户端 cmd 按 OEM 代码页读清单，中文/空格会变成乱码文件名 |
-| `*.md` | UTF-8（无 BOM） | — |
+| `unattend.xml` | UTF-8 with BOM + CRLF | 丢 BOM 会让 Setup 报无法分析应答文件 |
+| `*.cmd`、`*.ps1` | 纯 ASCII + CRLF | 避免 OEM 代码页、PowerShell 解析和跨平台行尾问题 |
+| `*.md` | UTF-8 无 BOM + LF | 文档统一格式 |
+| `tool\` 文件名 | ASCII、无空格 | 避免 URL、厂商工具和 Windows 路径兼容问题 |
 
-命名一律 **ASCII、无空格**：iVentoy 解压路径、`iso` 目录名与 ISO 文件名、脚本名、`tool\` 里所有文件名。
-（`Drvceo.ini` 官方要求 **ANSI** —— 不在本仓库，但改它时别忘了。）
+`.gitattributes` 固定上述行尾策略，不要删除或改成依赖本机 `core.autocrlf`。
+`verify.sh` 会检查 BOM、CRLF、ASCII、XML 结构和关键配置。
 
-## 改一处就要同步改多处
+交付链固定为：
 
-同一批事实在 `README.md`、`user/deploy/README.md`、`unattend.xml` 的注释里重复出现
-（体积、路径、方案说明）。**改完必须 grep 确认没有漏改**——
-本项目已经因此留下过「112 行 / 599 MB」与「114 项 / 999 MB」自相矛盾的旧数字。
+1. 服务端把 `tool\` 打成单个 `tool.zip`，并生成 `tool.zip.sha256`。
+2. 首次登录第一条约会先删除旧 bootstrap 和临时文件，用 `curl --fail` 下载到 `.new`，
+   成功后再移动到最终路径；失败写入 `install-drivers-failed.txt`。
+3. bootstrap 用 `curl --fail` 下载 `install-drivers.ps1`。
+4. PowerShell 下载 zip 与 sha256，校验哈希，解压到临时目录，确认 `start.bat` 和 `DrvCeo.exe` 非空。
+5. 新旧 `C:\tool` 通过备份目录整体替换；替换失败时恢复旧目录，成功后才启动 `start.bat`。
 
-改 `unattend.xml` 时额外注意三点：
+不要再恢复清单 + 逐文件下载模式，也不要让非零 curl 退出码或截断文件被当作成功。
 
-1. iVentoy **把自动安装脚本缓存在内存里，只在服务启动时读一次**。改完必须重启 iVentoy，
-   否则客户端拿到的还是旧内容，而且**不报错**。
-2. **字节数变了要心里有数**：客户端回传日志里的 `len:` 是校验"客户端拿到哪一版"的唯一手段。
-   部署到 iVentoy 的是 **Windows 检出（CRLF）**，`len:` 应等于该文件在磁盘上的字节数 `28928`；
-   仓库里的 git blob 是 LF，`git show HEAD:unattend.xml | wc -c` 得 `28361`，两者相差的正是行数。
-   拿错口径会把"客户端拿到旧版"误判成正常，改动后提醒用户装机时重新确认。
-3. 改动等于**作废上一轮装机验证**。这份 answer file 上一轮已在真机上实测通过，之后又加了 specialize 阶段的电源设置（2026-11），**需重跑一台才能恢复"已验证"**；
-   所以除非有功能理由，不要为了措辞或纯显示问题去动它——
-   `%time%` 那个日志时间戳问题是**故意不修**的（见 README「注意」）。
+## 改 unattend.xml 时注意
 
-## 不要做这些（有文档依据或已踩过坑）
+1. iVentoy 把自动安装脚本缓存在内存里，只在服务启动时读一次。改完必须重启 iVentoy，
+   否则客户端拿到旧内容且不报错。
+2. 客户端回传日志里的 `len:` 应等于服务端磁盘上 `unattend.xml` 的实际字节数。
+   不要在文档里写死当前字节数；用 `wc -c unattend.xml` 或 Windows 文件属性查询。
+3. 任何功能改动都会作废上一轮真机验证。除非用户明确要求，不要纯为措辞修改 XML。
+4. 当前文件有三个 `EDIT ME` 标记：映像名称、AutoLogon 密码、AdministratorPassword 密码。
+5. `FirstLogonCommands` 子元素顺序必须保持
+   `CommandLine -> Description -> Order -> RequiresUserInput`。
+6. 修改 XML 前先运行 `./verify.sh`，修改后再次运行。
 
-- 不要加 `net user Administrator /active:yes` 或任何显式启用内置 Administrator 的步骤——
-  微软文档警告会导致设备无法正常进入 OOBE。启用靠 `AutoLogon` 的 `Username=Administrator`。
-- 不要用 `/IMAGE/INDEX` 选映像——多版本 ISO 上索引 1 是**家庭版**，写错会**静默装错**。用 `/IMAGE/NAME`。
-- 不要往 `ProductKey` 填真实 MAK / 零售密钥（当前是公开的 KMS 通用密钥，只选版本不激活）。
+## 不要做这些
+
+- 不要加 `net user Administrator /active:yes` 或任何显式启用内置 Administrator 的步骤；
+  启用依赖 `AutoLogon` 的 `Username=Administrator`。
+- 不要用 `/IMAGE/INDEX` 选映像；多版本 ISO 上索引 1 是家庭版。使用 `/IMAGE/NAME`。
+- 不要往 `ProductKey` 填真实 MAK 或零售密钥。
 - 不要删 `AcceptEula`、`ProductKey`。
-- 不要把 `DiskID` 写死成 `0`；`_CLOSEST_` / `_MAX_SIZE` 变量**不排除 USB 盘**。
-- 不要往 `tool\` 或清单里引入中文/空格文件名——要支持就得把清单存成 GBK，
-  等于把编码问题从"消除"变成"管理"。
-- 不要用服务端 `log\log.txt` 判断客户端是否请求过 `user/` 下的文件（那里**只记 404**，成功的下载一条不记）。
-  例外：`/viso/` 的 `200 HEAD`（ISO 请求）会记，且能当证据用（`auto:1` 表示带着自动脚本 #1 请求了 ISO）。
-- 不要提交二进制或真实凭据；`.gitignore` 已排除，别用 `-f` 绕过。
-- `root123` 是**故意保留**的实验密码（用户已明确表示无所谓）。不要"顺手"改掉它，也不必为它提安全修复。
-- `deploy.ps1` / `VentoyAutoRun.bat` 在 `git 948160a` 里，是**故意**从当前范围移除的。不要自行恢复。
+- 不要把 `DiskID` 写死成 0；`_CLOSEST_` / `_MAX_SIZE` 不排除 USB 盘。
+- 不要在 `tool\` 中引入中文或空格文件名；发布脚本会直接拒绝。
+- 不要用服务端 `log\log.txt` 判断客户端是否请求过 `user/`；那里只记录 404。
+- 不要提交 ISO、工具包、`tool.zip`、真实凭据或其他二进制；不要用 `git add -f` 绕过。
+- `root123` 是用户明确接受并故意保留的实验密码，不要顺手修改，也不必提安全修复。
+- 历史提交 `948160a` 中的 `deploy.ps1` / `VentoyAutoRun.bat` 是故意移除的，
+  不要恢复。新的 `server/publish-iventoy.ps1` 只负责服务端发布，不是旧客户端脚本。
+- 不要在失败路径使用会阻塞无人值守流程的 `pause`。
 
 ## 能验证什么、不能验证什么
 
-没有 CI。能在 shell 里自动查的只有格式类问题，改完请跑一遍：
+本地和 CI 运行：
 
 ```sh
-cd ~/win-unattend
-
-# 编码与行尾
-file unattend.xml user/deploy/tool_files.txt user/deploy/install-drivers.cmd
-
-# BOM 必须是 efbbbf
-head -c 3 unattend.xml | xxd
-
-# 脚本必须无任何非 ASCII 字节（无输出 = 通过）
-LC_ALL=C grep -n $'[\x80-\xff]' user/deploy/install-drivers.cmd
-
-# 清单每行必须是纯 ASCII 路径（CR 必须先去掉，否则每行都会误报）
-tr -d '\r' < user/deploy/tool_files.txt | LC_ALL=C grep -nv '^[A-Za-z0-9._/-]*$'
-
-# 与文档记录的数值比对
-git show HEAD:unattend.xml | wc -c   # 应为 28361（git blob，LF）
-wc -c unattend.xml                   # Windows 检出应为 28928（= 28361 + 567 行）
-grep -c "" user/deploy/tool_files.txt   # 仓库内应为 0（空占位，清单部署时生成）
+./verify.sh
 ```
 
-**做不到的**：`tool\` 和 ISO 不在仓库里，**装机流程是否还跑得通**无法在此验证，
-只能真机/虚拟机跑一轮（README「装机」「验收」两节）。需要这类结论时，明确告诉用户
-"这需要一次装机验证"，**不要凭推断声称已验证**。
+它会检查文件行尾、BOM、ASCII、XML 解析、密码一致、映像选择、AcceptEula、ProductKey、
+DiskID 一致性、specialize 电源设置、三条 EDIT ME 标记和首次登录命令。
 
-清单与真实文件是否对应**是可以验的**，前提是能看见 iVentoy 目录（WSL 下即 `/mnt/c/...`）：
+**不能验证**：PXE、Windows Setup、真实 SHA-256 传输与解压、`powercfg` 是否被目标机型接受、
+驱动总裁是否正常安装驱动。声明“已验证”前必须完成一次真机或虚拟机端到端装机，并按
+`VERIFICATION.md` 记录。
 
-```sh
-cd "<iVentoy>/user/deploy"
-find tool -type f | sed 's|^tool/||' | LC_ALL=C sort > /tmp/a
-tr -d '\r' < tool_files.txt | LC_ALL=C sort > /tmp/b
-comm -3 /tmp/a /tmp/b          # 无输出 = 完全一致（前提是清单已现场生成；2026-09-20 曾实测 114 = 114）
-du -sh tool                    # 应为 ~999 MB
-sha256sum tool_files.txt install-drivers.cmd ../scripts/unattend.xml
-```
+如果用户机器上能访问 iVentoy 目录，可运行 `server/publish-iventoy.ps1` 做打包、复制和哈希核验；
+它会修改 iVentoy 目录，若不是用户明确要求，先询问。
 
-顺带能核的两件事：ISO 的实际大小、以及客户端回传日志 `log/client/<ip>.zip` 里的 `len:`
-是否等于磁盘上 `unattend.xml` 的字节数。
+## 验收与标签
 
-## 提交风格
+- 修改 `unattend.xml` 或客户端下载脚本后，`VERIFICATION.md` 中新增待验证记录。
+- 真机通过后再填写日期、提交、iVentoy 版本、ISO、测试机器和结果。
+- 提交验收记录后创建 `verified/YYYY-MM-DD` 标签，指向实际测试的提交；禁止提前打标签或移动旧标签。
 
-看 `git log`：**标题是英文祈使句，正文用段落解释"为什么"以及这次改动推翻了什么**；
-不用 `fix:` / `feat:` 前缀，也不用 bullet 堆砌。文档是中文、提交信息是英文，保持这个分工。
-提交前 `git status` 应为空，且没有夹带二进制。
+## 提交与推送
 
-推送：本环境**没有任何 GitHub 凭据**（无 credential helper、无 `gh`、无 `~/.ssh`），
-`git push` 必然失败。不要反复重试，把待推送的提交列给用户，让他自己推。
+- 标题用英文祈使句；正文用段落解释问题和结果，不用 `fix:` / `feat:` 前缀。
+- 提交前运行 `./verify.sh`，且 `git status` 不应包含二进制或部署产物。
+- 只有用户明确要求时才推送；不要强制推送。需要新建 PR 时先确认分支和远端状态。
 
-## 遗留问题（别擅自"修复"，先问）
+## 已知且接受的状态
 
-README「注意」一节记着两件事：`Windows.old` 成因未查清、日志时间戳不精确（故意不修）。
-它们都是**已知且被接受**的状态，动手前先和用户确认。
+- `Windows.old` 的成因仍未查清；处理带数据磁盘前先确认。
+- 计算机名保持 Windows 随机名，不自动命名。
+- 驱动总裁保留图形界面，由现场人员确认。
+- 日志和临时目录都在 `C:\Windows\Temp`；磁盘不足或 `C:\tool` 被占用时会明确失败并恢复旧目录。
