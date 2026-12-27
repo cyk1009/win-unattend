@@ -10,7 +10,7 @@ iVentoy 无人值守部署 Windows 11 的**配置、部署脚本与操作文档*
 | `unattend.xml` | Windows Setup answer file |
 | `user/deploy/install-drivers.cmd` | 首次登录 bootstrap，下载并运行 PowerShell 安装器 |
 | `user/deploy/install-drivers.ps1` | 下载工具包、校验 SHA-256、解压并原子替换 `C:\tool` |
-| `server/publish-iventoy.ps1` | 服务端发布：打包、生成校验值、复制文件和可选重启 iVentoy |
+| `server/publish-iventoy.ps1` | 服务端发布：同步管理脚本、打包、生成校验值、复制文件和可选重启 iVentoy |
 | `scripts/disable-builtin-administrator.ps1` | 可选工具：安全禁用内置 Administrator 并可选清理自动登录 |
 | `verify.sh` | 本地与 CI 共用的静态检查 |
 | `README.md` | 部署操作单 |
@@ -34,7 +34,8 @@ iVentoy 无人值守部署 Windows 11 的**配置、部署脚本与操作文档*
 
 交付链固定为：
 
-1. 服务端把 `tool\` 打成单个 `tool.zip`，并生成 `tool.zip.sha256`。
+1. 服务端先把禁用本地 Administrator 的脚本同步到 `tool\scripts\`，再把
+   `tool\` 打成单个 `tool.zip`，并生成 `tool.zip.sha256`。
 2. 首次登录第一条约会先删除旧 bootstrap 和临时文件，用 `curl --fail` 下载到 `.new`，
    成功后再移动到最终路径；失败写入 `install-drivers-failed.txt`。
 3. bootstrap 用 `curl --fail` 下载 `install-drivers.ps1`。

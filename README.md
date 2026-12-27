@@ -26,6 +26,7 @@ PowerShell 5.1 和 curl.exe。
 
 - 检查 `unattend.xml` 的 BOM、XML 合法性，以及脚本是否保持纯 ASCII。
 - 检查 `tool\` 内所有文件名是否为 ASCII 且不含空格。
+- 把 `scripts/disable-builtin-administrator.ps1` 同步到 `tool\scripts\`，并一起打进工具包。
 - 把 `tool\` 打包成 `tool.zip`，并生成 `tool.zip.sha256`。
 - 复制 `unattend.xml`、`install-drivers.cmd`、`install-drivers.ps1` 到 iVentoy 对应目录。
 - 对复制结果做 SHA-256 校验，并删除旧的 `tool_files.txt`。
@@ -43,6 +44,7 @@ PowerShell 5.1 和 curl.exe。
     ├── tool.zip
     ├── tool.zip.sha256
     └── tool\                 ← 服务端源目录，客户端不逐文件读取
+        └── scripts\disable-builtin-administrator.ps1
 ```
 
 `tool.zip` 和 `tool.zip.sha256` 是部署产物，不提交到 Git。
@@ -142,6 +144,10 @@ PowerShell 5.1 和 curl.exe。
 
 目标机创建并验证了另一个可用的本地管理员后，可以运行
 `scripts/disable-builtin-administrator.ps1`：
+
+发布脚本会把它同步到服务端 `tool\scripts\` 并随 `tool.zip` 下发；
+客户机完成首次登录下载后，对应路径为
+`C:\tool\scripts\disable-builtin-administrator.ps1`。
 
 ```powershell
 .\scripts\disable-builtin-administrator.ps1 -WhatIf

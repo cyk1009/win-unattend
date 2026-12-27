@@ -19,6 +19,11 @@ http://<iVentoy 服务器 IP>:16000/user/deploy/<路径>
 └── tool\                    ← 服务端源目录
 ```
 
+发布脚本在打包前会把仓库中的 `scripts\disable-builtin-administrator.ps1`
+同步到 `tool\scripts\disable-builtin-administrator.ps1`，因此它会进入
+`tool.zip`；客户端恢复后位于
+`C:\tool\scripts\disable-builtin-administrator.ps1`。
+
 完整发布流程：
 
 ```powershell

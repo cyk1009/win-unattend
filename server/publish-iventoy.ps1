@@ -21,6 +21,9 @@ $ScriptsDir = Join-Path $IVentoyRoot 'user\scripts'
 $UnattendSource = Join-Path $RepoRoot 'unattend.xml'
 $CmdSource = Join-Path $RepoRoot 'user\deploy\install-drivers.cmd'
 $PsSource = Join-Path $RepoRoot 'user\deploy\install-drivers.ps1'
+$AdminDisableSource = Join-Path $RepoRoot 'scripts\disable-builtin-administrator.ps1'
+$ToolScriptsDir = Join-Path $ToolDir 'scripts'
+$AdminDisableTarget = Join-Path $ToolScriptsDir 'disable-builtin-administrator.ps1'
 $ZipPath = Join-Path $DeployDir 'tool.zip'
 $ZipTemp = Join-Path $DeployDir 'tool.zip.tmp'
 $HashPath = Join-Path $DeployDir 'tool.zip.sha256'
@@ -47,13 +50,14 @@ function Get-Sha256 {
 if (-not (Test-Path -LiteralPath $IVentoyRoot -PathType Container)) {
     throw ('IVentoyRoot is not a directory: {0}' -f $IVentoyRoot)
 }
-foreach ($source in @($UnattendSource, $CmdSource, $PsSource)) {
+foreach ($source in @($UnattendSource, $CmdSource, $PsSource, $AdminDisableSource)) {
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
         throw ('Required repository file is missing: {0}' -f $source)
     }
 }
 Assert-AsciiFile $CmdSource
 Assert-AsciiFile $PsSource
+Assert-AsciiFile $AdminDisableSource
 
 $xmlBytes = [System.IO.File]::ReadAllBytes($UnattendSource)
 if ($xmlBytes.Length -lt 3 -or $xmlBytes[0] -ne 0xEF -or $xmlBytes[1] -ne 0xBB -or $xmlBytes[2] -ne 0xBF) {
@@ -65,6 +69,19 @@ try {
 catch {
     throw ('unattend.xml is not valid XML: {0}' -f $_.Exception.Message)
 }
+
+[void][System.IO.Directory]::CreateDirectory($ToolScriptsDir)
+$adminSourceFull = [System.IO.Path]::GetFullPath($AdminDisableSource)
+$adminTargetFull = [System.IO.Path]::GetFullPath($AdminDisableTarget)
+if (-not [string]::Equals($adminSourceFull, $adminTargetFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+    [System.IO.File]::Copy($AdminDisableSource, $AdminDisableTarget, $true)
+}
+$adminSourceHash = Get-Sha256 $AdminDisableSource
+$adminTargetHash = Get-Sha256 $AdminDisableTarget
+if ($adminSourceHash -ne $adminTargetHash) {
+    throw ('Copy verification failed: {0}' -f $AdminDisableTarget)
+}
+Write-Host ('Synced disable-builtin-administrator.ps1 to {0}' -f $AdminDisableTarget)
 
 $toolFiles = @(Get-ChildItem -LiteralPath $ToolDir -Recurse -Force -File)
 if ($toolFiles.Count -eq 0) {
